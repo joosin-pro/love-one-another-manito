@@ -59,6 +59,9 @@ export type NewParticipant = { name: string; label?: string | null }
 
 export type ResetScope = 'assignments' | 'draws' | 'participants'
 
+export type SavedRoster = { id: string; name: string; count: number; preview: string[]; createdAt: string }
+export type RosterLoadMode = 'append' | 'replace'
+
 export interface Backend {
   mode: 'live' | 'demo'
   publicStats(): Promise<PublicStats>
@@ -74,6 +77,10 @@ export interface Backend {
   adminAssign(token: string): Promise<{ count: number }>
   adminReset(token: string, scope: ResetScope, confirmText: string): Promise<void>
   adminChangePassword(token: string, current: string, next: string): Promise<void>
+  adminRostersList(token: string): Promise<SavedRoster[]>
+  adminRosterSave(token: string, name: string): Promise<{ count: number }>
+  adminRosterLoad(token: string, id: string, mode: RosterLoadMode, keepCodes: boolean): Promise<{ added: number; regenerated: number }>
+  adminRosterDelete(token: string, id: string): Promise<void>
 }
 
 export class ApiError extends Error {

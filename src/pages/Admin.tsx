@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link } from 'react-router-dom'
 import { getBackend, IS_DEMO } from '../lib/api'
 import { downloadCsv, parseFile, parsePasted } from '../lib/files'
-import { ApiError, type AdminOverview, type AdminParticipant, type NewParticipant, type ResetScope } from '../lib/types'
+import { ApiError, type AdminOverview, type AdminParticipant, type NewParticipant, type ResetScope, type RosterLoadMode, type SavedRoster } from '../lib/types'
 
 const TOKEN_KEY = 'manito-admin-token'
 const excelText = (s: string) => `="${s}"` // keeps leading zeros of codes in Excel
@@ -405,6 +405,8 @@ function PeopleTab({ data, token, run, notify }: { data: AdminOverview; token: s
         </div>
       </div>
 
+      <RosterArchive token={token} run={run} notify={notify} locked={locked} current={data.participants.length} />
+
       <div className="card p-4 sm:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="mr-auto font-bold">
@@ -573,6 +575,179 @@ function EditModal({ p, onClose, onSave }: { p: AdminParticipant | null; onClose
         </button>
       </div>
     </Modal>
+  )
+}
+
+
+/* --------------------------------------------------------- Roster archive */
+
+function RosterArchive({ token, run, notify, locked, current }: { token: string; run: Run; notify: (k: 'ok' | 'err', t: string) => void; locked: boolean; current: number }) {
+  const [list, setList] = useState<SavedRoster[] | null>(null)
+  const [name, setName] = useState('')
+  const [loading, setLoading] = useState<SavedRoster | null>(null)
+  const [deleting, setDeleting] = useState<SavedRoster | null>(null)
+  const [mode, setMode] = useState<RosterLoadMode>('replace')
+  const [keepCodes, setKeepCodes] = useState(true)
+  const [open, setOpen] = useState(false)
+
+  const reload = useCallback(async () => {
+    try {
+      const b = await getBackend()
+      setList(await b.adminRostersList(token))
+    } catch {
+      setList([])
+    }
+  }, [token])
+  useEffect(() => {
+    reload()
+  }, [reload])
+
+  const defaultName = () => {
+    const d = new Date()
+    return `${d.getMonth() + 1}월 ${d.getDate()}일 명단 (${current}명)`
+  }
+  const fmt = (iso: string) => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+  return (
+    <div className="card p-5">
+      <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen((v) => !v)}>
+        <div>
+          <h3 className="font-bold">
+            명단 보관함 <span className="text-gold-300">{list?.length ?? 0}</span>
+          </h3>
+          <p className="mt-0.5 text-xs text-cream/50">현재 명단을 이름 붙여 보관하고, 언제든 다시 불러올 수 있어요. 확인코드도 함께 보관돼요.</p>
+        </div>
+        <span className={`ml-3 text-gold-300 transition ${open ? 'rotate-180' : ''}`}>▾</span>
+      </button>
+
+      {open && (
+        <div className="mt-4 space-y-4">
+          <form
+            className="flex gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              const n = name.trim() || defaultName()
+              const ok = await run(async (b) => {
+                const r = await b.adminRosterSave(token, n)
+                notify('ok', `‘${n}’ ${r.count}명을 보관했습니다.`)
+              })
+              if (ok) {
+                setName('')
+                reload()
+              }
+            }}
+          >
+            <input className="admin-input" placeholder={current ? defaultName() : '보관할 명단 이름'} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
+            <button className="btn-gold flex-none px-4 py-2.5 text-sm" disabled={!current}>
+              현재 명단 보관
+            </button>
+          </form>
+
+          {list === null ? (
+            <p className="text-sm text-cream/45">불러오는 중…</p>
+          ) : list.length === 0 ? (
+            <p className="rounded-xl bg-pine-950/50 px-4 py-6 text-center text-sm text-cream/45">아직 보관된 명단이 없습니다.</p>
+          ) : (
+            <ul className="space-y-2">
+              {list.map((r) => (
+                <li key={r.id} className="rounded-2xl border border-gold-300/15 bg-pine-950/40 p-3.5">
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">{r.name}</p>
+                      <p className="mt-0.5 text-xs text-cream/50">
+                        {r.count}명 · {fmt(r.createdAt)} 보관
+                      </p>
+                      <p className="mt-1 truncate text-xs text-cream/40">
+                        {r.preview.join(', ')}
+                        {r.count > r.preview.length ? ' …' : ''}
+                      </p>
+                    </div>
+                    <div className="flex flex-none gap-1">
+                      <IconBtn
+                        onClick={() => {
+                          setMode(current ? 'replace' : 'append')
+                          setKeepCodes(true)
+                          setLoading(r)
+                        }}
+                        disabled={locked}
+                      >
+                        불러오기
+                      </IconBtn>
+                      <IconBtn onClick={() => setDeleting(r)} danger>
+                        삭제
+                      </IconBtn>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {locked && <p className="text-xs text-gold-200/80">배정이 잠겨 있는 동안에는 불러올 수 없습니다. (보관은 가능)</p>}
+        </div>
+      )}
+
+      <Modal open={!!loading} onClose={() => setLoading(null)} title={`‘${loading?.name}’ 불러오기`}>
+        <p className="text-sm text-cream/70">{loading?.count}명의 명단을 불러옵니다.</p>
+        {current > 0 && (
+          <div className="mt-4 space-y-2">
+            {(
+              [
+                ['replace', '현재 명단을 지우고 교체', `지금 등록된 ${current}명과 배정·추첨 기록이 삭제됩니다.`],
+                ['append', '현재 명단에 추가', `지금 등록된 ${current}명 뒤에 이어서 추가합니다.`],
+              ] as const
+            ).map(([v, t, d]) => (
+              <label key={v} className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${mode === v ? 'border-gold-300/60 bg-gold-300/10' : 'border-gold-300/15'}`}>
+                <input type="radio" className="mt-1 accent-[#F6C75D]" checked={mode === v} onChange={() => setMode(v)} />
+                <span>
+                  <span className="block text-sm font-semibold">{t}</span>
+                  <span className="block text-xs text-cream/55">{d}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1 accent-[#F6C75D]" checked={keepCodes} onChange={(e) => setKeepCodes(e.target.checked)} />
+          <span>
+            보관 당시 확인코드 그대로 사용
+            <span className="block text-xs text-cream/50">이미 코드를 나눠준 경우 체크하세요. 해제하면 모두 새 코드가 발급됩니다.</span>
+          </span>
+        </label>
+        <div className="mt-5 flex justify-end gap-2">
+          <button className="btn-ghost" onClick={() => setLoading(null)}>
+            취소
+          </button>
+          <button
+            className={mode === 'replace' && current > 0 ? 'btn-red' : 'btn-gold px-5 py-3 text-sm'}
+            onClick={async () => {
+              const r = loading!
+              const ok = await run(async (b) => {
+                const res = await b.adminRosterLoad(token, r.id, current ? mode : 'append', keepCodes)
+                notify('ok', `${res.added}명을 불러왔습니다.${res.regenerated ? ` (코드 중복 ${res.regenerated}명은 새 코드 발급)` : ''}`)
+              })
+              if (ok) setLoading(null)
+            }}
+          >
+            {mode === 'replace' && current > 0 ? '교체해서 불러오기' : '불러오기'}
+          </button>
+        </div>
+      </Modal>
+
+      <ConfirmModal
+        open={!!deleting}
+        title={`‘${deleting?.name}’ 보관 명단을 삭제할까요?`}
+        body="보관함에서만 삭제되며, 현재 등록된 참가자에는 영향이 없습니다."
+        confirmLabel="삭제"
+        danger
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (await run((b) => b.adminRosterDelete(token, deleting!.id), '보관 명단을 삭제했습니다.')) {
+            setDeleting(null)
+            reload()
+          }
+        }}
+      />
+    </div>
   )
 }
 

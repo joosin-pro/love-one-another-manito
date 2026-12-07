@@ -345,6 +345,85 @@ const handlers: Record<string, (req: Request, b: Body) => Promise<unknown>> = {
     return {}
   },
 
+  // ------------------------------------------------------------ roster archive
+  async admin_rosters_list(req) {
+    await requireAdmin(req)
+    const { data, error } = await db.from('rosters').select('id, name, members, created_at').order('created_at', { ascending: false })
+    if (error) throw error
+    return {
+      rosters: (data ?? []).map((r) => ({
+        id: r.id,
+        name: r.name,
+        count: (r.members as unknown[]).length,
+        preview: (r.members as { name: string }[]).slice(0, 6).map((m) => m.name),
+        createdAt: r.created_at,
+      })),
+    }
+  },
+
+  async admin_roster_save(req, b) {
+    await requireAdmin(req)
+    const name = String(b.name ?? '').trim()
+    if (!name || name.length > 40) throw new HttpError(400, 'BAD_INPUT', '보관할 명단 이름을 1~40자로 입력해 주세요.')
+    const { data: ps, error } = await db.from('participants').select('name, label, access_code_enc').eq('is_active', true).order('no')
+    if (error) throw error
+    if (!ps?.length) throw new HttpError(400, 'EMPTY', '보관할 참가자가 없습니다.')
+    const members = ps.map((p) => ({ name: p.name, label: p.label, code_enc: p.access_code_enc }))
+    const { error: e2 } = await db.from('rosters').insert({ name, members })
+    if (e2) throw e2
+    return { count: members.length }
+  },
+
+  async admin_roster_load(req, b) {
+    await requireAdmin(req)
+    if (await isLocked()) throw new HttpError(409, 'LOCKED', '배정이 잠겨 있어 명단을 불러올 수 없습니다. 배정 초기화 후 다시 시도해 주세요.')
+    const mode = b.mode === 'replace' ? 'replace' : 'append'
+    const keepCodes = b.keepCodes !== false
+    const { data: r, error } = await db.from('rosters').select('members').eq('id', String(b.id)).maybeSingle()
+    if (error) throw error
+    if (!r) throw new HttpError(404, 'NOT_FOUND', '보관된 명단을 찾을 수 없습니다.')
+    if (mode === 'replace') {
+      const { error: e } = await db.rpc('manito_reset', { scope: 'participants' })
+      if (e) rpcError(e)
+    }
+    const { data: existing } = await db.from('participants').select('access_code_hash')
+    const used = new Set((existing ?? []).map((x) => x.access_code_hash))
+    const rows = []
+    let regenerated = 0
+    for (const m of r.members as { name: string; label: string | null; code_enc: string }[]) {
+      let code: string | null = null
+      if (keepCodes) {
+        try {
+          code = await decryptCode(m.code_enc)
+        } catch {
+          code = null
+        }
+      }
+      let h = code ? await hashCode(code) : ''
+      if (!code || used.has(h)) {
+        if (keepCodes) regenerated++
+        do {
+          code = newCodeValue()
+          h = await hashCode(code)
+        } while (used.has(h))
+      }
+      used.add(h)
+      rows.push({ name: m.name, label: m.label, access_code_hash: h, access_code_enc: await encryptCode(code!) })
+    }
+    if (rows.length) {
+      const { error: e3 } = await db.from('participants').insert(rows)
+      if (e3) throw e3
+    }
+    return { added: rows.length, regenerated }
+  },
+
+  async admin_roster_delete(req, b) {
+    await requireAdmin(req)
+    const { error } = await db.from('rosters').delete().eq('id', String(b.id))
+    if (error) throw error
+    return {}
+  },
+
   async admin_change_password(req, b) {
     const adminId = await requireAdmin(req)
     const current = String(b.current ?? '')

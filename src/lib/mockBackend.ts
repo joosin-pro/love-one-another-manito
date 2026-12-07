@@ -12,6 +12,7 @@ type DB = {
   locked: boolean
   seq: number
   password: string
+  rosters?: { id: string; name: string; members: { name: string; label: string | null; code: string }[]; createdAt: string }[]
 }
 
 const KEY = 'manito-demo-db-v1'
@@ -215,6 +216,55 @@ export const mockBackend: Backend = {
     if (current !== db.password) throw new ApiError('BAD_LOGIN', '현재 비밀번호가 올바르지 않습니다.')
     if (next.length < 8) throw new ApiError('BAD_INPUT', '새 비밀번호는 8자 이상이어야 합니다.')
     db.password = next
+    save(db)
+  },
+  async adminRostersList(token) {
+    await delay(150)
+    auth(token)
+    return (load().rosters ?? []).map((r) => ({ id: r.id, name: r.name, count: r.members.length, preview: r.members.slice(0, 6).map((m) => m.name), createdAt: r.createdAt }))
+  },
+  async adminRosterSave(token, name) {
+    await delay()
+    auth(token)
+    const db = load()
+    if (!name.trim()) throw new ApiError('BAD_INPUT', '보관할 명단 이름을 입력해 주세요.')
+    if (!db.participants.length) throw new ApiError('EMPTY', '보관할 참가자가 없습니다.')
+    db.rosters = [{ id: crypto.randomUUID(), name: name.trim(), members: db.participants.map((p) => ({ name: p.name, label: p.label, code: p.code })), createdAt: new Date().toISOString() }, ...(db.rosters ?? [])]
+    save(db)
+    return { count: db.participants.length }
+  },
+  async adminRosterLoad(token, id, mode, keepCodes) {
+    await delay(400)
+    auth(token)
+    const db = load()
+    if (db.locked) throw new ApiError('LOCKED', '배정이 잠겨 있어 명단을 불러올 수 없습니다. 배정 초기화 후 다시 시도해 주세요.')
+    const r = (db.rosters ?? []).find((x) => x.id === id)
+    if (!r) throw new ApiError('NOT_FOUND', '보관된 명단을 찾을 수 없습니다.')
+    if (mode === 'replace') {
+      db.participants = []
+      db.revealed = {}
+      db.assignments = {}
+      db.seq = 0
+    }
+    let regenerated = 0
+    for (const m of r.members) {
+      const used = new Set(db.participants.map((p) => p.code))
+      let code = keepCodes ? m.code : ''
+      if (!code || used.has(code)) {
+        if (keepCodes) regenerated++
+        code = newCode(db)
+      }
+      db.seq++
+      db.participants.push({ id: crypto.randomUUID(), no: db.seq, name: m.name, label: m.label, code, createdAt: new Date().toISOString() })
+    }
+    save(db)
+    return { added: r.members.length, regenerated }
+  },
+  async adminRosterDelete(token, id) {
+    await delay()
+    auth(token)
+    const db = load()
+    db.rosters = (db.rosters ?? []).filter((r) => r.id !== id)
     save(db)
   },
 }

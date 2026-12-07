@@ -1,6 +1,6 @@
 // Live backend: every call goes to the `manito` Supabase Edge Function.
 // The browser never reads tables directly (RLS blocks it) and never holds a service key.
-import { ApiError, type Backend } from './types'
+import { ApiError, type Backend, type SavedRoster } from './types'
 
 const URL_BASE = import.meta.env.VITE_SUPABASE_URL as string
 const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY as string
@@ -58,5 +58,11 @@ export const liveBackend: Backend = {
   },
   adminChangePassword: async (token, current, next) => {
     await call('admin_change_password', { current, next }, token)
+  },
+  adminRostersList: async (token) => (await call<{ rosters: SavedRoster[] }>('admin_rosters_list', {}, token)).rosters,
+  adminRosterSave: (token, name) => call('admin_roster_save', { name }, token),
+  adminRosterLoad: (token, id, mode, keepCodes) => call('admin_roster_load', { id, mode, keepCodes }, token),
+  adminRosterDelete: async (token, id) => {
+    await call('admin_roster_delete', { id }, token)
   },
 }
