@@ -4,15 +4,17 @@ const GOLD = ['#fff6dc', '#F2D38B', '#F6C75D', '#e8b44a', '#FFFFFF']
 const PARTY = [...GOLD, ...GOLD, '#A82D35']
 
 /** Full-screen fireworks + gold confetti for ~4 seconds. */
-export function celebrate() {
+export function celebrate(onBurst: (strength: number) => void = () => undefined) {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     confetti({ particleCount: 80, spread: 90, origin: { y: 0.6 }, colors: GOLD, disableForReducedMotion: false })
     return () => undefined
   }
   const end = Date.now() + 4200
   confetti({ particleCount: 160, spread: 100, startVelocity: 55, origin: { y: 0.65 }, colors: GOLD, scalar: 1.1, zIndex: 60 })
+  onBurst(1)
   const fireworks = setInterval(() => {
     if (Date.now() > end) return clearInterval(fireworks)
+    onBurst(0.55 + Math.random() * 0.35)
     confetti({
       particleCount: 60,
       startVelocity: 32,

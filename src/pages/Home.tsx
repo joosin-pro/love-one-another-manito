@@ -96,12 +96,7 @@ export default function Home() {
       </section>
 
       <footer className="mt-8 text-center">
-        <p className="font-serif text-sm tracking-[0.3em] text-gold-300/90">MERRY CHRISTMAS</p>
-        <p className="mt-2 text-sm leading-relaxed text-cream/60">
-          한 해 동안 함께해 주셔서 감사합니다.
-          <br />
-          따뜻한 마음을 나누는 성탄절 되세요.
-        </p>
+        <p className="text-sm leading-relaxed text-cream/60">한 해 동안 함께해 주셔서 감사합니다.</p>
       </footer>
     </div>
   )
