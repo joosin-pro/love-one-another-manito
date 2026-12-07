@@ -5,7 +5,7 @@ import { EventTitle, LoveOneAnother, Sparkle, StringLights } from '../components
 import Roulette, { type RouletteHandle } from '../components/Roulette'
 import { getBackend } from '../lib/api'
 import { celebrate } from '../lib/celebrate'
-import { fireworkPop, revealFanfare, unlockAudio } from '../lib/sound'
+import { fireworkPop, preloadCheer, revealFanfare, unlockAudio } from '../lib/sound'
 import { ApiError, type RevealResult } from '../lib/types'
 
 type Step = 'verify' | 'ready' | 'result'
@@ -200,6 +200,7 @@ function ReadyStep({ session, onRevealed }: { session: Session; onRevealed: (r: 
   const start = async () => {
     if (started) return
     unlockAudio()
+    void preloadCheer()
     setError(null)
     setStarted(true)
     try {
@@ -254,10 +255,14 @@ function ReadyStep({ session, onRevealed }: { session: Session; onRevealed: (r: 
 function ResultStep({ result, onDone }: { result: RevealResult; onDone: () => void }) {
   const fresh = !result.alreadyRevealed
   const [phase, setPhase] = useState(fresh ? 0 : 2)
+  const played = useRef(false)
 
   useEffect(() => {
     if (!fresh) return
-    revealFanfare()
+    if (!played.current) {
+      played.current = true
+      void revealFanfare()
+    }
     const stop = celebrate(fireworkPop)
     const t1 = setTimeout(() => setPhase(1), 700)
     const t2 = setTimeout(() => setPhase(2), 1700)

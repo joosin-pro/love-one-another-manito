@@ -135,45 +135,37 @@ export function fireworkPop(strength = 1) {
   }
 }
 
-/** Brass-like note: detuned saws through a swelling low-pass filter. */
-function brass(freq: number, at: number, dur: number, vol = 0.16) {
+// Crowd cheer & applause recording (Pixabay, dragon-studio — free to use).
+const CHEER_URL = '/sounds/cheer.mp3'
+let cheerBuf: AudioBuffer | null = null
+let cheerLoading: Promise<void> | null = null
+
+/** Fetch + decode the cheer once (call on the START tap so it is ready at reveal). */
+export function preloadCheer() {
   const c = ensure()
-  if (!c || !master || muted) return
-  const t = c.currentTime + at
-  const f = c.createBiquadFilter()
-  f.type = 'lowpass'
-  f.Q.value = 1.2
-  f.frequency.setValueAtTime(freq * 1.5, t)
-  f.frequency.linearRampToValueAtTime(freq * 6, t + 0.06)
-  f.frequency.exponentialRampToValueAtTime(freq * 3, t + dur)
-  const g = c.createGain()
-  g.gain.setValueAtTime(0.0001, t)
-  g.gain.linearRampToValueAtTime(vol, t + 0.04)
-  g.gain.setValueAtTime(vol * 0.85, t + Math.max(0.05, dur - 0.12))
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.15)
-  f.connect(g).connect(master)
-  for (const d of [-7, 0, 7]) {
-    const o = c.createOscillator()
-    o.type = 'sawtooth'
-    o.frequency.value = freq
-    o.detune.value = d
-    o.connect(f)
-    o.start(t)
-    o.stop(t + dur + 0.2)
-  }
+  if (!c || cheerBuf || cheerLoading) return cheerLoading ?? Promise.resolve()
+  cheerLoading = fetch(CHEER_URL)
+    .then((r) => r.arrayBuffer())
+    .then((ab) => c.decodeAudioData(ab))
+    .then((b) => {
+      cheerBuf = b
+    })
+    .catch(() => {
+      cheerLoading = null
+    })
+  return cheerLoading
 }
 
-/** Reveal fanfare: "ta-ta-ta-taaa" rising to a held major chord (no melody/carol). */
-export function revealFanfare() {
-  const C5 = 523.25, E5 = 659.25, G5 = 783.99, C6 = 1046.5, G4 = 392, E4 = 329.63, C4 = 261.63
-  const q = 0.13
-  brass(G4, 0, q * 0.9)
-  brass(G4, q, q * 0.9)
-  brass(G4, q * 2, q * 0.9)
-  brass(C5, q * 3, q * 2.6, 0.18)
-  brass(E5, q * 5.8, q * 0.9)
-  brass(G5, q * 6.8, q * 0.9)
-  // held chord
-  const h = q * 7.8
-  ;[C4, E4, G4, C5, E5, G5, C6].forEach((f, i) => brass(f, h, 1.6, i > 4 ? 0.1 : 0.12))
+/** Reveal sound: crowd cheering, whistling and applause (respects the mute button). */
+export async function revealFanfare() {
+  const c = ensure()
+  if (!c || !master) return
+  await preloadCheer()
+  if (!cheerBuf || muted) return
+  const src = c.createBufferSource()
+  src.buffer = cheerBuf
+  const g = c.createGain()
+  g.gain.value = 1.1
+  src.connect(g).connect(master)
+  src.start()
 }
