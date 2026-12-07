@@ -316,7 +316,9 @@ function ResultStep({ result, onDone }: { result: RevealResult; onDone: () => vo
 
       <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: phase >= 2 ? 1 : 0, y: phase >= 2 ? 0 : 14 }} transition={{ delay: fresh ? 0.6 + chars.length * 0.12 : 0 }} className="card w-full p-6">
         <p className="text-xl font-bold text-cream">쉿! 비밀을 지켜주세요! 🤫</p>
-        <p className="mt-2 text-[15px] leading-relaxed text-cream/75">따뜻한 마음으로 특별한 성탄절을 만들어 주세요.</p>
+        <p className="mt-2 text-[15px] leading-relaxed text-cream/75">따뜻한 마음으로 특별한 사랑을
+          <br />
+          나눠주세요</p>
         <p className="mt-3 font-serif text-[11px] tracking-[0.35em] text-gold-300/70">JOHN 13:34</p>
         <button onClick={onDone} className="btn-gold mt-6 w-full">
           완료
